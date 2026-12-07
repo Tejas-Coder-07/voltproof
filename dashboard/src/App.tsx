@@ -11,11 +11,12 @@ import { SystemStatus } from './pages/SystemStatus';
 export function App() {
   useWebSocket();
   const activePage = useLiveStore((s) => s.activePage);
+  const theme = useLiveStore((s) => s.theme);
 
   return (
-    <div className="min-h-screen bg-[#080D18] text-[#F1F5F9] flex">
+    <div className={`${theme} min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)] flex transition-colors duration-200`}>
       <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 bg-[var(--bg-main)]">
         <Topbar />
         <main className="flex-1 p-6 overflow-y-auto">
           {activePage === 'live-grid' && <LiveGrid />}

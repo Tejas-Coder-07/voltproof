@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell, Clock, ShieldCheck } from 'lucide-react';
+import { Bell, Clock, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { useLiveStore } from '../../store/liveStore';
 import type { PageId } from '../../types';
 
@@ -33,14 +33,16 @@ export const Topbar: React.FC = () => {
   const simTime = useLiveStore((s) => s.simTime);
   const securityAlerts = useLiveStore((s) => s.securityAlerts);
   const setActivePage = useLiveStore((s) => s.setActivePage);
+  const theme = useLiveStore((s) => s.theme);
+  const toggleTheme = useLiveStore((s) => s.toggleTheme);
 
   const meta = PAGE_META[activePage];
 
   return (
-    <header className="h-16 px-6 bg-[#0D1422]/80 backdrop-blur border-b border-[#243247] flex items-center justify-between shrink-0">
+    <header className="h-16 px-6 bg-[var(--bg-sidebar)] border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 shadow-xs">
       <div>
-        <h1 className="text-base font-semibold text-[#F1F5F9] leading-tight">{meta.title}</h1>
-        <p className="text-xs text-[#94A3B8] hidden sm:block">{meta.subtitle}</p>
+        <h1 className="text-base font-semibold text-[var(--text-primary)] leading-tight">{meta.title}</h1>
+        <p className="text-xs text-[var(--text-secondary)] hidden sm:block">{meta.subtitle}</p>
       </div>
 
       <div className="flex items-center gap-3">
@@ -67,15 +69,24 @@ export const Topbar: React.FC = () => {
         </div>
 
         {/* Sim Time */}
-        <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#111B2B] border border-[#243247] text-xs text-[#94A3B8]">
-          <Clock className="w-3.5 h-3.5 text-[#38BDF8]" />
-          <span className="font-mono text-[#F1F5F9]">{simTime}</span>
+        <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+          <Clock className="w-3.5 h-3.5 text-[#0EA5E9]" />
+          <span className="font-mono text-[var(--text-primary)]">{simTime}</span>
         </div>
+
+        {/* Theme Toggle */}
+        <button
+          onClick={toggleTheme}
+          className="p-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[#0EA5E9]/50 transition-colors"
+          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        >
+          {theme === 'dark' ? <Sun className="w-4 h-4 text-[#F59E0B]" /> : <Moon className="w-4 h-4 text-[#0EA5E9]" />}
+        </button>
 
         {/* Notifications */}
         <button
           onClick={() => setActivePage('scenarios')}
-          className="relative p-2 rounded-lg bg-[#111B2B] border border-[#243247] text-[#94A3B8] hover:text-[#F1F5F9] hover:border-[#38BDF8]/40 transition-colors"
+          className="relative p-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[#0EA5E9]/50 transition-colors"
           title="Security Alerts"
         >
           {securityAlerts.length > 0 ? (

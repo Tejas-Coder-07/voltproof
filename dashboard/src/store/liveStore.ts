@@ -21,6 +21,9 @@ import {
 } from '../mock/mockData';
 
 interface LiveState {
+  theme: 'dark' | 'light';
+  toggleTheme: () => void;
+
   activePage: PageId;
   setActivePage: (page: PageId) => void;
 
@@ -67,6 +70,14 @@ const initialCredits = INITIAL_PROOFS.reduce(
 );
 
 export const useLiveStore = create<LiveState>((set) => ({
+  theme: (typeof window !== 'undefined' && localStorage.getItem('vp_theme') === 'light' ? 'light' : 'dark'),
+  toggleTheme: () =>
+    set((state) => {
+      const next = state.theme === 'dark' ? 'light' : 'dark';
+      if (typeof window !== 'undefined') localStorage.setItem('vp_theme', next);
+      return { theme: next };
+    }),
+
   activePage: 'live-grid',
   setActivePage: (page) => set({ activePage: page }),
 
