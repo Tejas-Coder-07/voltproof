@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+build/
+dist/
+*.db
+*.sqlite3
+.env
+sim_keys/
+
+# Node/React
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+
+# Hardhat / Blockchain
+contracts/artifacts/
+contracts/cache/
+contracts/typechain-types/
+contracts/node_modules/
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
