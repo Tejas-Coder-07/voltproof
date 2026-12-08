@@ -1,11 +1,23 @@
 import asyncio
 import logging
+import sys
 import threading
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Optional
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+
+_REPO_ROOT = str(Path(__file__).resolve().parents[3])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from backend.forecast.predict import get_forecast
+from backend.optimizer.solve import optimize_dispatch
+from backend.proof.hashing import build_proof
+from backend.security.anomaly import check_fake_flex
+from chain_client.client import submit_proof
 
 from ..db.models import Command, Device, Event, FeederMeter, Nonce, Proof
 from ..proof.flex import integrate_kwh
@@ -65,6 +77,8 @@ class Orchestrator:
                 history = history_rows(meter_history(s, feeder_id, 120))
                 if len(history) < rt.settings.min_history:
                     forecast = {"status": "insufficient_history", "points": []}
+                elif rt.engines.sources.get("forecast") == "m3" and rt.engines.forecast is get_forecast:
+                    forecast = get_forecast(history)
                 else:
                     forecast = rt.engines.forecast(history)
                 points = list(forecast.get("points") or [])
@@ -112,7 +126,10 @@ class Orchestrator:
             log.info("no eligible devices for feeder %s", feeder_id)
             return None
         capacity = {d["device_id"]: float(d["flex_capacity_kw"]) for d in devices}
-        raw_plan = rt.engines.optimize(target_kw, devices)
+        if rt.engines.sources.get("optimize") == "m3" and rt.engines.optimize is optimize_dispatch:
+            raw_plan = optimize_dispatch(target_kw, devices)
+        else:
+            raw_plan = rt.engines.optimize(target_kw, devices)
         plan: list[dict[str, Any]] = []
         for item in raw_plan:
             device_id = item.get("device_id")
@@ -246,7 +263,10 @@ class Orchestrator:
             if hours > 0:
                 actual_drop = max(0.0, base_demand - kwh / hours)
         event.achieved_reduction_kw = round(actual_drop, 6)
-        fake = reported_drop > 0 and bool(rt.engines.check_fake_flex(reported_drop, actual_drop))
+        if rt.engines.sources.get("check_fake_flex") == "m3" and rt.engines.check_fake_flex is check_fake_flex:
+            fake = reported_drop > 0 and bool(check_fake_flex(reported_drop, actual_drop))
+        else:
+            fake = reported_drop > 0 and bool(rt.engines.check_fake_flex(reported_drop, actual_drop))
         events_out: list[tuple[str, dict[str, Any]]] = []
         for device_id, data in per_device.items():
             if s.scalar(
@@ -264,6 +284,14 @@ class Orchestrator:
                 continue
             rows = data["rows"]
             root = merkle_root([reading_leaf(r.raw_json) for r in rows])
+            m3_proof = build_proof(
+                event.id,
+                device_id,
+                round(data["baseline_kwh"], 6),
+                round(data["actual_kwh"], 6),
+                iso_z(rows[0].ts),
+                iso_z(rows[-1].ts),
+            )
             payload = {
                 "event_id": event.id,
                 "device_hash": device_hash(device_id, rt.device_salt),
@@ -308,7 +336,7 @@ class Orchestrator:
                     ("anomaly", {"kind": "fake_flex", "severity": severity, "device_id": device_id})
                 )
                 continue
-            flex_wh = int(round(flex_kwh * 1000))
+            flex_wh = m3_proof["flex_wh"]
             if flex_wh <= 0:
                 s.delete(proof)
                 continue
@@ -316,9 +344,14 @@ class Orchestrator:
                 ("proof_built", {"proof_id": proof.id, "event_id": event.id, "device_id": device_id})
             )
             try:
-                tx_hash = rt.engines.submit_proof(
-                    event.id, payload["device_hash"], proof.proof_hash, flex_wh, root
-                )
+                if rt.engines.sources.get("submit_proof") == "m3" and rt.engines.submit_proof is submit_proof:
+                    tx_hash = submit_proof(
+                        event.id, payload["device_hash"], proof.proof_hash, flex_wh, root
+                    )
+                else:
+                    tx_hash = rt.engines.submit_proof(
+                        event.id, payload["device_hash"], proof.proof_hash, flex_wh, root
+                    )
             except Exception:
                 log.exception("proof submission failed for %s", proof.id)
                 continue

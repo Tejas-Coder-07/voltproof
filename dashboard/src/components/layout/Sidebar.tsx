@@ -4,6 +4,7 @@ import {
   Cpu,
   ShieldAlert,
   FileCheck2,
+  ScrollText,
   ServerCog,
   Zap,
   Radio,
@@ -16,25 +17,22 @@ const NAV_ITEMS: { id: PageId; label: string; icon: React.ComponentType<{ classN
   { id: 'devices', label: 'Device Fleet', icon: Cpu },
   { id: 'scenarios', label: 'Security & Scenarios', icon: ShieldAlert },
   { id: 'proofs', label: 'Proofs & Settlement', icon: FileCheck2 },
+  { id: 'ledger', label: 'Settlement Ledger', icon: ScrollText },
   { id: 'system', label: 'System Status', icon: ServerCog },
 ];
 
 export const Sidebar: React.FC = () => {
   const activePage = useLiveStore((s) => s.activePage);
   const setActivePage = useLiveStore((s) => s.setActivePage);
-  const mode = useLiveStore((s) => s.mode);
-  const setMode = useLiveStore((s) => s.setMode);
   const connectionStatus = useLiveStore((s) => s.connectionStatus);
   const securityAlerts = useLiveStore((s) => s.securityAlerts);
 
   const statusColor =
     connectionStatus === 'connected'
       ? 'bg-[#22C55E]'
-      : connectionStatus === 'demo'
-        ? 'bg-[#38BDF8]'
-        : connectionStatus === 'connecting'
-          ? 'bg-[#F59E0B]'
-          : 'bg-[#EF4444]';
+      : connectionStatus === 'connecting'
+        ? 'bg-[#F59E0B]'
+        : 'bg-[#EF4444]';
 
   return (
     <aside className="w-64 shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] flex flex-col justify-between min-h-screen shadow-sm">
@@ -92,23 +90,10 @@ export const Sidebar: React.FC = () => {
               <Radio className="w-3.5 h-3.5 text-[#0EA5E9]" />
               Telemetry Mode
             </span>
-            <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                mode === 'DEMO'
-                  ? 'bg-[#0EA5E9]/15 text-[#0EA5E9]'
-                  : 'bg-[#22C55E]/15 text-[#22C55E]'
-              }`}
-            >
-              {mode === 'DEMO' ? 'DEMO MODE' : 'LIVE BACKEND'}
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#22C55E]/15 text-[#22C55E]">
+              LIVE BACKEND
             </span>
           </div>
-
-          <button
-            onClick={() => setMode(mode === 'DEMO' ? 'LIVE' : 'DEMO')}
-            className="w-full py-1.5 px-2 rounded bg-[var(--bg-card)] hover:border-[#0EA5E9]/40 border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
-          >
-            Switch to {mode === 'DEMO' ? 'Live Backend' : 'Demo Mode'}
-          </button>
 
           <div className="flex items-center justify-between text-xs pt-1 border-t border-[var(--border-subtle)]">
             <span className="text-[var(--text-secondary)]">Connection</span>

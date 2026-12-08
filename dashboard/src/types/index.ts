@@ -1,10 +1,10 @@
-export type PageId = 'live-grid' | 'devices' | 'scenarios' | 'proofs' | 'system';
+export type PageId = 'live-grid' | 'devices' | 'scenarios' | 'proofs' | 'ledger' | 'system';
 
-export type ConnectionMode = 'DEMO' | 'LIVE';
-export type ConnectionStatus = 'connected' | 'connecting' | 'disconnected' | 'demo';
+export type ConnectionMode = 'LIVE';
+export type ConnectionStatus = 'connected' | 'connecting' | 'disconnected';
 
-export type DeviceCategory = 'EV Charger' | 'Air Conditioner' | 'Inverter';
-export type DeviceStatus = 'normal' | 'flex_active' | 'quarantined' | 'offline';
+export type DeviceCategory = 'EV Charger' | 'Air Conditioner' | 'Inverter' | 'Smart Plug';
+export type DeviceStatus = 'active' | 'online' | 'normal' | 'flex_active' | 'quarantined' | 'offline' | 'revoked';
 export type TrustStatus = 'verified' | 'flagged' | 'revoked';
 
 export interface Device {
@@ -17,6 +17,7 @@ export interface Device {
   flexibleCapacityKw: number;
   targetReductionKw: number;
   status: DeviceStatus;
+  dispatchState?: string;
   currentAction: string;
   trustStatus: TrustStatus;
   lastSeen: string;
@@ -57,13 +58,12 @@ export type AttackScenarioType = 'fake_flex' | 'botnet_burst' | 'replay_attack';
 export interface SecurityAlert {
   id: string;
   timestamp: string;
-  scenario: AttackScenarioType;
+  scenario: string;
   title: string;
   reason: string;
   affectedDevices: string[];
   details: Record<string, string | number>;
   blocked: boolean;
-  isMock: boolean;
 }
 
 export type ProofStatus = 'verified' | 'pending' | 'rejected';
@@ -85,7 +85,7 @@ export interface ProofRecord {
 }
 
 export interface WSEnvelope<T = unknown> {
-  type: 'tick' | 'plan_created' | 'attack_blocked' | 'proof_confirmed' | string;
+  type: string;
   payload: T;
 }
 
@@ -93,23 +93,35 @@ export interface WSTickPayload {
   sim_time: string;
   current_gap_kw: number;
   demand_kw?: number;
+  clean_supply_kw?: number;
   solar_kw?: number;
   wind_kw?: number;
 }
 
+export interface WSForecastPayload {
+  feeder_id?: string;
+  made_at?: string;
+  status?: string;
+  points?: Array<{ horizon_min: number; predicted_gap_kw: number }>;
+}
+
 export interface WSPlanItem {
   device_id: string;
-  reduction_kw: number;
+  target_kw?: number;
+  reduction_kw?: number;
   action?: string;
 }
 
 export interface WSPlanCreatedPayload {
   event_id: string;
+  feeder_id?: string;
+  target_reduction_kw?: number;
   items: WSPlanItem[];
+  trimmed_by_blast_limit?: boolean;
 }
 
 export interface WSAttackBlockedPayload {
-  scenario: AttackScenarioType;
+  scenario: string;
   reason: string;
   device_id?: string;
   affected_devices?: string[];
@@ -126,4 +138,49 @@ export interface WSProofConfirmedPayload {
   actual_kwh?: number;
   flex_kwh?: number;
   proof_hash?: string;
+}
+
+export interface BackendDeviceDTO {
+  id: string;
+  owner_id: string;
+  feeder_id: string;
+  type: 'ev' | 'ac' | 'inverter' | 'plug' | string;
+  rated_kw: number;
+  opt_in: boolean;
+  status: string;
+  trust_score: number;
+  state: string;
+  last_reading: {
+    ts: string;
+    kw: number;
+    flex_capacity_kw: number;
+  } | null;
+}
+
+export interface BackendProofDTO {
+  id: string;
+  event_id: string;
+  device_id: string;
+  baseline_kwh: number;
+  actual_kwh: number;
+  flex_kwh: number;
+  proof_hash: string;
+  readings_root: string;
+  tx_hash: string | null;
+  credits_minted: number;
+  chain_stub: boolean;
+  status: string;
+  created_at: string;
+  payload?: {
+    device_hash?: string;
+  };
+}
+
+export interface BackendAnomalyDTO {
+  id: number;
+  device_id: string | null;
+  kind: string;
+  severity: string;
+  detail: Record<string, unknown>;
+  created_at: string;
 }

@@ -1,21 +1,107 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ShieldAlert, Zap, RotateCcw, AlertOctagon, Trash2 } from 'lucide-react';
 import { useLiveStore } from '../store/liveStore';
-import { triggerMockScenario } from '../mock/mockScenarios';
 import type { AttackScenarioType } from '../types';
 
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/v1';
+
 export const Scenarios: React.FC = () => {
-  const mode = useLiveStore((s) => s.mode);
   const securityAlerts = useLiveStore((s) => s.securityAlerts);
   const clearAlerts = useLiveStore((s) => s.clearAlerts);
+  const addActivity = useLiveStore((s) => s.addActivity);
+  const simTime = useLiveStore((s) => s.simTime);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [simulatorStatus, setSimulatorStatus] = useState<'running' | 'stopped' | 'unknown'>('unknown');
+  const [simulatorBusy, setSimulatorBusy] = useState(false);
 
-  const runScenario = (scenario: AttackScenarioType) => {
-    // In DEMO mode (or when backend scenario endpoint is not wired), run clearly-labeled mock scenario
-    triggerMockScenario(scenario);
+  const refreshSimulatorStatus = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_URL}/simulator/status`);
+      if (!res.ok) throw new Error(`Backend returned HTTP ${res.status}`);
+      const body = (await res.json()) as { status: 'running' | 'stopped' };
+      setSimulatorStatus(body.status);
+    } catch (err) {
+      setSimulatorStatus('unknown');
+      setStatusMessage(err instanceof Error ? err.message : 'Unable to read simulator status');
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSimulatorStatus();
+    const timer = window.setInterval(() => void refreshSimulatorStatus(), 5000);
+    return () => window.clearInterval(timer);
+  }, [refreshSimulatorStatus]);
+
+  const toggleSimulator = async () => {
+    setSimulatorBusy(true);
+    try {
+      const action = simulatorStatus === 'running' ? 'stop' : 'start';
+      const res = await fetch(`${API_URL}/simulator/${action}`, { method: 'POST' });
+      if (!res.ok) {
+        throw new Error(`Simulator ${action} failed (HTTP ${res.status}): ${await res.text()}`);
+      }
+      const body = (await res.json()) as { status: 'running' | 'stopped' };
+      setSimulatorStatus(body.status);
+      setStatusMessage(`Simulator ${action === 'start' ? 'started' : 'stopped'}.`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : 'Simulator control request failed');
+    } finally {
+      setSimulatorBusy(false);
+    }
+  };
+
+  const runScenario = async (scenario: AttackScenarioType) => {
+    try {
+      const res = await fetch(`${API_URL}/scenarios/${scenario}/start`, { method: 'POST' });
+      if (!res.ok) {
+        const text = await res.text();
+        setStatusMessage(`Backend returned HTTP ${res.status}: ${text}`);
+        return;
+      }
+      setStatusMessage(`Scenario "${scenario}" queued on live backend.`);
+      addActivity({
+        timestamp: simTime,
+        type: 'security',
+        title: `Scenario Triggered: ${scenario}`,
+        detail: 'Queued via POST /v1/scenarios/' + scenario + '/start',
+        severity: 'warning',
+      });
+    } catch (err) {
+      setStatusMessage(
+        err instanceof Error ? err.message : 'Failed to reach backend scenario endpoint'
+      );
+    }
   };
 
   return (
     <div className="space-y-6">
+      <div className="bg-[#111B2B] border border-[#243247] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-[#F1F5F9]">Simulator Control</h2>
+          <p className="mt-1 text-xs text-[#94A3B8]">
+            Status: <span className={simulatorStatus === 'running' ? 'text-[#22C55E]' : 'text-[#F59E0B]'}>
+              {simulatorStatus === 'unknown' ? 'Unknown' : simulatorStatus === 'running' ? 'Running' : 'Stopped'}
+            </span>
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={simulatorStatus === 'running'}
+          aria-label="Simulator Status"
+          onClick={() => void toggleSimulator()}
+          disabled={simulatorBusy}
+          className={`inline-flex items-center gap-3 rounded-full border px-5 py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+            simulatorStatus === 'running'
+              ? 'border-[#22C55E]/50 bg-[#22C55E]/15 text-[#22C55E]'
+              : 'border-[#64748B]/50 bg-[#64748B]/10 text-[#CBD5E1]'
+          }`}
+        >
+          <span className={`h-3 w-3 rounded-full ${simulatorStatus === 'running' ? 'bg-[#22C55E]' : 'bg-[#64748B]'}`} />
+          {simulatorBusy ? 'Updating…' : `Simulator Status: ${simulatorStatus === 'running' ? 'Running' : 'Stopped'}`}
+        </button>
+      </div>
+
       {/* Mode Notice */}
       <div className="bg-[#111B2B] border border-[#243247] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -23,10 +109,9 @@ export const Scenarios: React.FC = () => {
             Interactive Zero-Trust Attack Simulator
           </h2>
           <p className="text-xs text-[#94A3B8] mt-0.5">
-            {mode === 'DEMO'
-              ? 'Running in DEMO MODE — scenarios simulate VoltProof anomaly detection, blast-radius protection, and nonce replay defense.'
-              : 'Connected to LIVE BACKEND — security alerts also stream from /v1/ws.'}
+            Connected to LIVE BACKEND — triggers /v1/scenarios/*/start and streams security alerts from /v1/ws.
           </p>
+          {statusMessage && <p className="text-xs text-[#38BDF8] mt-1">{statusMessage}</p>}
         </div>
         {securityAlerts.length > 0 && (
           <button
@@ -41,7 +126,6 @@ export const Scenarios: React.FC = () => {
 
       {/* 3 Scenario Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {/* Fake Flex */}
         <div className="bg-[#111B2B] border border-[#243247] rounded-xl p-5 flex flex-col justify-between">
           <div>
             <div className="w-10 h-10 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/30 flex items-center justify-center text-[#EF4444] mb-4">
@@ -49,19 +133,18 @@ export const Scenarios: React.FC = () => {
             </div>
             <h3 className="text-sm font-semibold text-[#F1F5F9]">A. Fake Flex Attack</h3>
             <p className="text-xs text-[#94A3B8] mt-2 leading-relaxed">
-              A malicious device reports flexibility (8.5 kW) that it did not actually deliver.
+              A malicious device reports flexibility that it did not actually deliver.
               Feeder-level cross-check detects the discrepancy and blocks the invalid proof.
             </p>
           </div>
           <button
-            onClick={() => runScenario('fake_flex')}
+            onClick={() => void runScenario('fake_flex')}
             className="mt-5 w-full py-2 px-3 rounded-lg bg-[#EF4444]/15 hover:bg-[#EF4444]/25 border border-[#EF4444]/40 text-xs font-semibold text-[#EF4444] transition-colors"
           >
             Simulate Fake Flex
           </button>
         </div>
 
-        {/* Botnet Burst */}
         <div className="bg-[#111B2B] border border-[#243247] rounded-xl p-5 flex flex-col justify-between">
           <div>
             <div className="w-10 h-10 rounded-lg bg-[#F59E0B]/15 border border-[#F59E0B]/30 flex items-center justify-center text-[#F59E0B] mb-4">
@@ -74,14 +157,13 @@ export const Scenarios: React.FC = () => {
             </p>
           </div>
           <button
-            onClick={() => runScenario('botnet_burst')}
+            onClick={() => void runScenario('botnet_burst')}
             className="mt-5 w-full py-2 px-3 rounded-lg bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 border border-[#F59E0B]/40 text-xs font-semibold text-[#F59E0B] transition-colors"
           >
             Simulate Botnet Burst
           </button>
         </div>
 
-        {/* Replay Attack */}
         <div className="bg-[#111B2B] border border-[#243247] rounded-xl p-5 flex flex-col justify-between">
           <div>
             <div className="w-10 h-10 rounded-lg bg-[#38BDF8]/15 border border-[#38BDF8]/30 flex items-center justify-center text-[#38BDF8] mb-4">
@@ -94,7 +176,7 @@ export const Scenarios: React.FC = () => {
             </p>
           </div>
           <button
-            onClick={() => runScenario('replay_attack')}
+            onClick={() => void runScenario('replay_attack')}
             className="mt-5 w-full py-2 px-3 rounded-lg bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/40 text-xs font-semibold text-[#38BDF8] transition-colors"
           >
             Simulate Replay Attack
@@ -111,7 +193,7 @@ export const Scenarios: React.FC = () => {
 
         {securityAlerts.length === 0 ? (
           <div className="py-10 text-center text-xs text-[#94A3B8] border border-dashed border-[#243247] rounded-lg">
-            No active security incidents. Trigger a scenario above to inspect VoltProof&apos;s defense pipeline.
+            No security incidents recorded yet.
           </div>
         ) : (
           <div className="space-y-3">
@@ -124,28 +206,25 @@ export const Scenarios: React.FC = () => {
                   <div className="flex items-center gap-2 text-[#EF4444] font-semibold text-sm">
                     <AlertOctagon className="w-4 h-4 shrink-0" />
                     <span>{alert.title}</span>
-                    {alert.isMock && (
-                      <span className="px-1.5 py-0.5 text-[10px] rounded bg-[#080D18] text-[#94A3B8] border border-[#243247]">
-                        SIMULATED
-                      </span>
-                    )}
                   </div>
                   <span className="font-mono text-xs text-[#94A3B8]">{alert.timestamp}</span>
                 </div>
 
                 <p className="text-xs text-[#F1F5F9]">{alert.reason}</p>
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <span className="text-[11px] text-[#94A3B8]">Affected:</span>
-                  {alert.affectedDevices.map((dev) => (
-                    <span
-                      key={dev}
-                      className="px-2 py-0.5 rounded bg-[#080D18] border border-[#EF4444]/30 font-mono text-[11px] text-[#EF4444]"
-                    >
-                      {dev}
-                    </span>
-                  ))}
-                </div>
+                {alert.affectedDevices.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="text-[11px] text-[#94A3B8]">Affected:</span>
+                    {alert.affectedDevices.map((dev) => (
+                      <span
+                        key={dev}
+                        className="px-2 py-0.5 rounded bg-[#080D18] border border-[#EF4444]/30 font-mono text-[11px] text-[#EF4444]"
+                      >
+                        {dev}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {Object.keys(alert.details).length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">

@@ -1,24 +1,29 @@
 """Inference helper for 15-minute ahead VPP gap forecasting."""
 
+import threading
 from pathlib import Path
 from typing import Any
 
 import lightgbm as lgb
 import pandas as pd
 
-from .train import FEATURE_COLUMNS, MODEL_PATH
+from .train import FEATURE_COLUMNS, MODEL_PATH, train_model
 
 _BOOSTER: lgb.Booster | None = None
+_MODEL_LOCK = threading.Lock()
 
 
 def _get_model() -> lgb.Booster:
     global _BOOSTER
     if _BOOSTER is None:
-        if not Path(MODEL_PATH).exists():
-            raise FileNotFoundError(
-                f"Forecast model not found at {MODEL_PATH}. Run backend/forecast/train.py first."
-            )
-        _BOOSTER = lgb.Booster(model_file=str(MODEL_PATH))
+        with _MODEL_LOCK:
+            if _BOOSTER is None:
+                model_path = Path(MODEL_PATH)
+                if not model_path.exists():
+                    train_model(model_path)
+                # Normalize CRLF -> LF so Git autocrlf on Windows never breaks LightGBM's parser
+                model_text = model_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+                _BOOSTER = lgb.Booster(model_str=model_text)
     return _BOOSTER
 
 

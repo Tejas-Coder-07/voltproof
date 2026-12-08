@@ -7,7 +7,8 @@ import json
 import math
 import secrets
 from datetime import datetime, timezone
-from typing import Any
+from pathlib import Path
+from typing import Any, Optional
 
 from nacl.signing import SigningKey
 
@@ -60,6 +61,7 @@ class EdgeAgent:
         base_kw: float = 7.0,
         flex_capacity_kw: float = 3.0,
         key_version: int = 1,
+        key_dir: Optional[Path] = None,
     ) -> None:
         self.device_id = device_id
         self.device_type = device_type
@@ -67,8 +69,22 @@ class EdgeAgent:
         self.flex_capacity_kw = float(flex_capacity_kw)
         self.key_version = int(key_version)
 
-        # Generate an in-memory Ed25519 keypair on startup.
-        self._signing_key: SigningKey = SigningKey.generate()
+        # Load persisted Ed25519 key if key_dir is given, else generate one in memory.
+        if key_dir is not None:
+            key_dir.mkdir(parents=True, exist_ok=True)
+            key_file = key_dir / f"{device_id}.key"
+            if key_file.exists():
+                seed = base64.b64decode(key_file.read_text(encoding="utf-8").strip())
+                self._signing_key = SigningKey(seed)
+            else:
+                self._signing_key = SigningKey.generate()
+                key_file.write_text(
+                    base64.b64encode(bytes(self._signing_key)).decode("ascii"),
+                    encoding="utf-8",
+                )
+        else:
+            self._signing_key = SigningKey.generate()
+
         self.verify_key = self._signing_key.verify_key
         self.public_key: str = base64.b64encode(bytes(self.verify_key)).decode("ascii")
 
@@ -97,3 +113,25 @@ class EdgeAgent:
         signature = self._signing_key.sign(payload_bytes).signature
         reading["signature"] = base64.b64encode(signature).decode("ascii")
         return reading
+
+    def build_and_sign_ack(
+        self,
+        command_id: str,
+        accepted: bool,
+        applied_kw: float,
+        reason: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Construct and sign a command acknowledgment matching SignedAck."""
+        ack: dict[str, Any] = {
+            "command_id": command_id,
+            "device_id": self.device_id,
+            "accepted": bool(accepted),
+            "reason": reason,
+            "applied_kw": float(applied_kw),
+            "ts": self._utc_timestamp(),
+            "nonce": secrets.token_hex(16),
+        }
+        payload_bytes = canonical_bytes(ack)
+        signature = self._signing_key.sign(payload_bytes).signature
+        ack["signature"] = base64.b64encode(signature).decode("ascii")
+        return ack

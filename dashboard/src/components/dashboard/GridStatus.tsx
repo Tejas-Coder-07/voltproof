@@ -9,11 +9,13 @@ export const GridStatus: React.FC = () => {
   const devices = useLiveStore((s) => s.devices);
   const activities = useLiveStore((s) => s.activities);
 
-  const flexActiveCount = devices.filter((d) => d.status === 'flex_active').length;
+  const flexActiveCount = devices.filter(
+    (d) => d.status === 'flex_active' || d.dispatchState === 'shifting'
+  ).length;
   const quarantinedCount = devices.filter((d) => d.status === 'quarantined').length;
   const latestEvent = activities[0];
 
-  const isStressed = currentGapKw > 150;
+  const isStressed = currentGapKw > 80;
 
   return (
     <div className="bg-[#111B2B] border border-[#243247] rounded-xl p-5 space-y-4">

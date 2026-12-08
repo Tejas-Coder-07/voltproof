@@ -7,7 +7,7 @@ import {
   Sun,
   TrendingDown,
 } from 'lucide-react';
-import { useLiveStore } from '../store/liveStore';
+import { round2, useLiveStore } from '../store/liveStore';
 import { KPICard } from '../components/dashboard/KPICard';
 import { GapChart } from '../components/dashboard/GapChart';
 import { RenewableBreakdown } from '../components/dashboard/RenewableBreakdown';
@@ -22,7 +22,9 @@ export const LiveGrid: React.FC = () => {
   const devices = useLiveStore((s) => s.devices);
   const creditsEarned = useLiveStore((s) => s.creditsEarned);
 
-  const activeDevices = devices.filter((d) => d.status !== 'offline' && d.status !== 'quarantined').length;
+  const activeDevices = devices.filter(
+    (d) => d.status === 'active' || d.status === 'online'
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -30,7 +32,7 @@ export const LiveGrid: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <KPICard
           label="Grid Demand"
-          value={demandKw}
+          value={round2(demandKw).toFixed(2)}
           unit="kW"
           subtext="Feeder aggregate load"
           icon={<Activity className="w-4 h-4" />}
@@ -38,7 +40,7 @@ export const LiveGrid: React.FC = () => {
         />
         <KPICard
           label="Renewable Gen"
-          value={renewableKw}
+          value={round2(renewableKw).toFixed(2)}
           unit="kW"
           subtext="Solar + Wind combined"
           icon={<Sun className="w-4 h-4" />}
@@ -46,15 +48,15 @@ export const LiveGrid: React.FC = () => {
         />
         <KPICard
           label="Current Grid Gap"
-          value={currentGapKw}
+          value={round2(currentGapKw).toFixed(2)}
           unit="kW"
-          subtext={currentGapKw > 150 ? 'Flex dispatch required' : 'Within normal margin'}
+          subtext={currentGapKw > 80 ? 'Flex dispatch required' : 'Within normal margin'}
           icon={<TrendingDown className="w-4 h-4" />}
-          accent={currentGapKw > 150 ? 'amber' : 'green'}
+          accent={currentGapKw > 80 ? 'amber' : 'green'}
         />
         <KPICard
           label="Flexible Capacity"
-          value={flexibleCapacityKw}
+          value={round2(flexibleCapacityKw).toFixed(2)}
           unit="kW"
           subtext="Available sheddable load"
           icon={<BatteryCharging className="w-4 h-4" />}
@@ -69,7 +71,7 @@ export const LiveGrid: React.FC = () => {
         />
         <KPICard
           label="Credits Earned"
-          value={creditsEarned}
+          value={round2(creditsEarned).toFixed(2)}
           unit="VPT"
           subtext="Settled on-chain"
           icon={<Award className="w-4 h-4" />}
