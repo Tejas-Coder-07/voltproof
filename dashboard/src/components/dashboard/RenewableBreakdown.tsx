@@ -1,6 +1,6 @@
 import React from 'react';
 import { Sun, Wind, Leaf } from 'lucide-react';
-import { useLiveStore } from '../../store/liveStore';
+import { round2, useLiveStore } from '../../store/liveStore';
 
 export const RenewableBreakdown: React.FC = () => {
   const solarKw = useLiveStore((s) => s.solarKw);
@@ -32,7 +32,7 @@ export const RenewableBreakdown: React.FC = () => {
                 Solar PV
               </span>
               <span className="font-mono text-[#F1F5F9]">
-                {solarKw} kW <span className="text-[#94A3B8]">({solarPct}%)</span>
+                {round2(solarKw).toFixed(2)} kW <span className="text-[#94A3B8]">({solarPct}%)</span>
               </span>
             </div>
             <div className="h-2 rounded-full bg-[#080D18] overflow-hidden">
@@ -51,7 +51,7 @@ export const RenewableBreakdown: React.FC = () => {
                 Wind Turbines
               </span>
               <span className="font-mono text-[#F1F5F9]">
-                {windKw} kW <span className="text-[#94A3B8]">({windPct}%)</span>
+                {round2(windKw).toFixed(2)} kW <span className="text-[#94A3B8]">({windPct}%)</span>
               </span>
             </div>
             <div className="h-2 rounded-full bg-[#080D18] overflow-hidden">
@@ -66,7 +66,7 @@ export const RenewableBreakdown: React.FC = () => {
 
       <div className="mt-5 pt-4 border-t border-[#243247] flex items-center justify-between">
         <span className="text-xs text-[#94A3B8]">Total Clean Generation</span>
-        <span className="text-lg font-bold text-[#22C55E] font-mono">{renewableKw} kW</span>
+        <span className="text-lg font-bold text-[#22C55E] font-mono">{round2(renewableKw).toFixed(2)} kW</span>
       </div>
     </div>
   );

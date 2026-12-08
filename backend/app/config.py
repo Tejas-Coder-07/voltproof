@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     device_hash_salt: str = ""
     enrollment_token: str = ""
     sim_token: str = ""
+    chain_rpc_url: str = "http://127.0.0.1:8545"
+    registry_address: str = ""
+    credit_address: str = ""
+    deploy_on_start: bool = False
 
     @model_validator(mode="after")
     def check_production(self) -> "Settings":

@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.db.models import Proof
 from app.timeutil import iso_z
 from app.trust.signing import verify_message
 
@@ -256,6 +257,65 @@ def test_scenarios_disabled_outside_demo(app_factory):
     app = app_factory(demo_mode=False)
     with TestClient(app) as client:
         assert client.post("/v1/scenarios/fake_flex/start").status_code == 403
+        assert client.post("/v1/simulator/start").status_code == 403
+
+
+def test_simulator_control_endpoints_are_idempotent(client, monkeypatch):
+    from app.api import scenarios
+
+    class FakeProcess:
+        pid = 12345
+
+        def __init__(self):
+            self.returncode = None
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.returncode = 0
+
+        def wait(self, timeout):
+            return self.returncode
+
+        def kill(self):
+            self.returncode = -9
+
+    processes = []
+
+    def fake_popen(*args, **kwargs):
+        process = FakeProcess()
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(scenarios.subprocess, "Popen", fake_popen)
+
+    first = client.post("/v1/simulator/start")
+    second = client.post("/v1/simulator/start")
+    assert first.status_code == 202
+    assert first.json()["already_running"] is False
+    assert second.json()["already_running"] is True
+    assert len(processes) == 1
+    assert client.get("/v1/simulator/status").json() == {"status": "running", "pid": 12345}
+    assert client.post("/v1/simulator/stop").json() == {"status": "stopped", "stopped": True}
+    assert client.get("/v1/simulator/status").json() == {"status": "stopped", "pid": None}
+
+
+def test_on_chain_proofs_excludes_stubs(client, app):
+    edges = fleet(client)
+    drive(client, app, edges, 11)
+    with app.state.rt.session() as session:
+        proof = session.query(Proof).first()
+        proof.chain_stub = False
+        proof.tx_hash = "0x" + "1" * 64
+        session.commit()
+
+    response = client.get("/v1/proofs/on-chain?limit=1")
+    assert response.status_code == 200
+    proofs = response.json()
+    assert len(proofs) == 1
+    assert proofs[0]["tx_hash"] == "0x" + "1" * 64
+    assert proofs[0]["device_id"] in {edge.device_id for edge in edges}
 
 
 def test_health_and_backend_key(client):

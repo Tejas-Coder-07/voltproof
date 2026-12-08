@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Clock, XCircle, Lock, FileCheck2 } from 'lucide-react';
-import { useLiveStore } from '../store/liveStore';
+import { round2, useLiveStore } from '../store/liveStore';
 import type { ProofRecord, ProofStatus } from '../types';
 
 const STATUS_BADGE: Record<ProofStatus, { cls: string; icon: React.ReactNode; label: string }> = {
@@ -24,7 +24,8 @@ const STATUS_BADGE: Record<ProofStatus, { cls: string; icon: React.ReactNode; la
 export const Proofs: React.FC = () => {
   const proofs = useLiveStore((s) => s.proofs);
   const creditsEarned = useLiveStore((s) => s.creditsEarned);
-  const [selected, setSelected] = useState<ProofRecord | null>(proofs[0] ?? null);
+  const [selected, setSelected] = useState<ProofRecord | null>(null);
+  const activeSelected = selected ?? proofs[0] ?? null;
 
   const verifiedCount = proofs.filter((p) => p.status === 'verified').length;
   const pendingCount = proofs.filter((p) => p.status === 'pending').length;
@@ -61,7 +62,7 @@ export const Proofs: React.FC = () => {
         <div className="bg-[#111B2B] border border-[#243247] rounded-xl p-4">
           <div className="text-xs text-[#94A3B8]">Total Credits Issued</div>
           <div className="mt-1 text-2xl font-bold text-[#38BDF8] font-mono">
-            {creditsEarned} <span className="text-xs font-normal text-[#94A3B8]">VPT</span>
+            {round2(creditsEarned).toFixed(2)} <span className="text-xs font-normal text-[#94A3B8]">VPT</span>
           </div>
         </div>
       </div>
@@ -89,7 +90,7 @@ export const Proofs: React.FC = () => {
               <tbody className="divide-y divide-[#243247]/70">
                 {proofs.map((proof) => {
                   const st = STATUS_BADGE[proof.status];
-                  const isSelected = selected?.proofId === proof.proofId;
+                  const isSelected = activeSelected?.proofId === proof.proofId;
                   return (
                     <tr
                       key={proof.proofId}
@@ -134,39 +135,39 @@ export const Proofs: React.FC = () => {
             <h3 className="text-sm font-semibold text-[#F1F5F9]">Proof Inspector</h3>
           </div>
 
-          {selected ? (
+          {activeSelected ? (
             <div className="space-y-3 text-xs">
               <div className="p-3 rounded-lg bg-[#080D18] border border-[#243247]">
                 <div className="text-[#94A3B8]">Proof & Event</div>
                 <div className="font-mono text-[#F1F5F9] mt-1">
-                  {selected.proofId} • {selected.eventId}
+                  {activeSelected.proofId} • {activeSelected.eventId}
                 </div>
               </div>
 
               <div className="p-3 rounded-lg bg-[#080D18] border border-[#243247]">
                 <div className="text-[#94A3B8]">Device Hash (On-Chain)</div>
-                <div className="font-mono text-[#38BDF8] mt-1 break-all">{selected.deviceHash}</div>
+                <div className="font-mono text-[#38BDF8] mt-1 break-all">{activeSelected.deviceHash}</div>
               </div>
 
               <div className="p-3 rounded-lg bg-[#080D18] border border-[#243247]">
                 <div className="text-[#94A3B8]">Proof Hash</div>
-                <div className="font-mono text-[#F1F5F9] mt-1 break-all">{selected.proofHash}</div>
+                <div className="font-mono text-[#F1F5F9] mt-1 break-all">{activeSelected.proofHash}</div>
               </div>
 
               <div className="p-3 rounded-lg bg-[#080D18] border border-[#243247]">
                 <div className="text-[#94A3B8]">Transaction Hash (Local Hardhat)</div>
-                <div className="font-mono text-[#F1F5F9] mt-1 break-all">{selected.txHash}</div>
+                <div className="font-mono text-[#F1F5F9] mt-1 break-all">{activeSelected.txHash}</div>
               </div>
 
               <div className="p-3 rounded-lg bg-[#080D18] border border-[#243247] flex items-center justify-between">
                 <span className="text-[#94A3B8]">Settlement Formula</span>
                 <span className="font-mono text-[#22C55E]">
-                  {selected.baselineKwh} − {selected.actualKwh} = {selected.flexDeliveredKwh} kWh
+                  {activeSelected.baselineKwh} − {activeSelected.actualKwh} = {activeSelected.flexDeliveredKwh} kWh
                 </span>
               </div>
             </div>
           ) : (
-            <div className="text-xs text-[#94A3B8]">Select a proof row to view details.</div>
+            <div className="text-xs text-[#94A3B8]">No proofs recorded yet.</div>
           )}
         </div>
       </div>

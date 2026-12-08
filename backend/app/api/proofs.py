@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 
 from ..db.models import Device, Proof, Reading
@@ -33,6 +33,25 @@ def list_proofs(
         if device_id:
             stmt = stmt.where(Proof.device_id == device_id)
         return [proof_dict(p) for p in s.scalars(stmt).all()]
+
+
+@router.get("/proofs/on-chain")
+def list_on_chain_proofs(
+    limit: int = Query(default=50, ge=1, le=200),
+    rt: Runtime = Depends(get_rt),
+) -> list[dict]:
+    with rt.session() as s:
+        stmt = (
+            select(Proof)
+            .where(
+                Proof.status == "confirmed",
+                Proof.tx_hash.is_not(None),
+                Proof.chain_stub.is_(False),
+            )
+            .order_by(Proof.created_at.desc())
+            .limit(limit)
+        )
+        return [proof_dict(proof) for proof in s.scalars(stmt).all()]
 
 
 @router.get("/proofs/{proof_id}")

@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import math
+import os
 import random
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import requests
+from dotenv import load_dotenv
 
 try:
     from sim.edge_agent import EdgeAgent
@@ -17,8 +22,20 @@ except ImportError:
     except ImportError:
         from edge_agent import EdgeAgent
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(_REPO_ROOT / "backend" / ".env")
+load_dotenv(_REPO_ROOT / ".env")
+
+BASE_URL = "http://127.0.0.1:8000/v1"
 READINGS_URL = "http://127.0.0.1:8000/v1/readings"
+REGISTER_URL = f"{BASE_URL}/devices/register"
+METER_URL = f"{BASE_URL}/grid/meter"
+COMMANDS_URL = f"{BASE_URL}/commands/pending"
 TICK_SECONDS = 5
+
+ENROLLMENT_TOKEN = os.getenv("ENROLLMENT_TOKEN", "change-me-enroll-token")
+SIM_TOKEN = os.getenv("SIM_TOKEN", "change-me-sim-token")
+KEY_DIR = _REPO_ROOT / "sim_keys"
 
 
 @dataclass(frozen=True)
@@ -46,7 +63,7 @@ FLEET_PROFILES: list[DeviceProfile] = [
 
 
 def create_fleet() -> list[tuple[EdgeAgent, DeviceProfile]]:
-    """Instantiate the 10-device fleet with in-memory Ed25519 keys."""
+    """Instantiate the 10-device fleet with persisted Ed25519 keys."""
     fleet: list[tuple[EdgeAgent, DeviceProfile]] = []
     for profile in FLEET_PROFILES:
         agent = EdgeAgent(
@@ -54,21 +71,69 @@ def create_fleet() -> list[tuple[EdgeAgent, DeviceProfile]]:
             device_type=profile.device_type,
             base_kw=profile.base_kw,
             flex_capacity_kw=profile.flex_capacity_kw,
+            key_dir=KEY_DIR,
         )
         fleet.append((agent, profile))
     return fleet
 
 
+def register_fleet(fleet: list[tuple[EdgeAgent, DeviceProfile]]) -> set[str]:
+    """Register every fleet device with the backend before streaming readings."""
+    registered: set[str] = set()
+    for agent, profile in fleet:
+        body = {
+            "device_id": agent.device_id,
+            "type": profile.device_type,
+            "owner_id": "OWN-001",
+            "rated_kw": round(profile.base_kw + profile.fluctuation_kw + 1.0, 1),
+            "public_key": agent.public_key,
+            "key_version": agent.key_version,
+            "opt_in": True,
+            "comfort_floor": {},
+            "enrollment_token": ENROLLMENT_TOKEN,
+        }
+        try:
+            resp = requests.post(REGISTER_URL, json=body, timeout=5)
+            if 200 <= resp.status_code < 300:
+                registered.add(agent.device_id)
+            else:
+                print(
+                    f"[REG ERROR] {agent.device_id} "
+                    f"(HTTP {resp.status_code}): {resp.text}"
+                )
+        except requests.exceptions.RequestException:
+            return registered
+    return registered
+
+
 def run_simulator() -> None:
-    """Continuously emit signed readings for all fleet devices every 5 seconds."""
+    """Register fleet, emit signed readings + feeder ticks, and ack dispatch commands."""
     fleet = create_fleet()
     print(f"VoltProof simulator started with {len(fleet)} devices. Target: {READINGS_URL}")
 
+    registered: set[str] = set()
+    active_reductions: dict[str, float] = {agent.device_id: 0.0 for agent, _ in fleet}
+    tick = 0
+
     while True:
+        if len(registered) < len(fleet):
+            registered = register_fleet(fleet)
+            if len(registered) < len(fleet):
+                print("Backend offline or registration incomplete, retrying...")
+                time.sleep(TICK_SECONDS)
+                continue
+            print(f"[REGISTERED] {len(registered)}/{len(fleet)} devices enrolled.")
+
+        backend_offline = False
+        fleet_total_kw = 0.0
+
         for agent, profile in fleet:
             delta = random.uniform(-profile.fluctuation_kw, profile.fluctuation_kw)
-            kw = round(max(0.0, profile.base_kw + delta), 1)
+            reduction = active_reductions.get(agent.device_id, 0.0)
+            kw = round(max(0.0, profile.base_kw + delta - reduction), 1)
             flex_kw = round(min(profile.flex_capacity_kw, kw), 1)
+            fleet_total_kw += kw
+
             payload = agent.build_and_sign_reading(
                 kw=kw,
                 flex_capacity_kw=flex_kw,
@@ -86,8 +151,61 @@ def run_simulator() -> None:
                     )
             except requests.exceptions.RequestException:
                 print("Backend offline, retrying...")
+                backend_offline = True
                 break
 
+        if not backend_offline:
+            # Post feeder meter tick so orchestrator computes forecast and runs events
+            now = datetime.now(timezone.utc)
+            ts = now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+            demand_kw = round(220.0 + fleet_total_kw, 2)
+            clean_supply_kw = round(200.0 + 40.0 * math.sin(tick / 6.0), 2)
+            try:
+                requests.post(
+                    METER_URL,
+                    json={
+                        "ts": ts,
+                        "demand_kw": demand_kw,
+                        "clean_supply_kw": clean_supply_kw,
+                        "max_import_kw": 700.0,
+                    },
+                    headers={"X-Sim-Token": SIM_TOKEN},
+                    timeout=5,
+                )
+            except requests.exceptions.RequestException:
+                pass
+
+            # Poll and acknowledge any pending dispatch commands
+            for agent, _ in fleet:
+                try:
+                    cmd_resp = requests.get(
+                        COMMANDS_URL,
+                        params={"device_id": agent.device_id},
+                        timeout=5,
+                    )
+                    if cmd_resp.status_code == 200:
+                        for cmd in cmd_resp.json():
+                            action = cmd.get("action")
+                            target_kw = float(cmd.get("target_kw", 0.0))
+                            applied_kw = 0.0 if action == "restore" else target_kw
+                            active_reductions[agent.device_id] = applied_kw
+                            ack_payload = agent.build_and_sign_ack(
+                                command_id=cmd["command_id"],
+                                accepted=True,
+                                applied_kw=applied_kw,
+                            )
+                            requests.post(
+                                f"{BASE_URL}/commands/{cmd['command_id']}/ack",
+                                json=ack_payload,
+                                timeout=5,
+                            )
+                            print(
+                                f"[CMD ACK] {agent.device_id}: {action} {applied_kw:.2f} kW"
+                            )
+                except requests.exceptions.RequestException:
+                    break
+
+        tick += 1
         time.sleep(TICK_SECONDS)
 
 

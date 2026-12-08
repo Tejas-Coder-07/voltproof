@@ -1,24 +1,126 @@
 import { create } from 'zustand';
 import type {
   ActivityEvent,
+  BackendAnomalyDTO,
+  BackendDeviceDTO,
+  BackendProofDTO,
   ConnectionMode,
   ConnectionStatus,
   Device,
+  DeviceCategory,
+  DeviceStatus,
   GridPoint,
   PageId,
   ProofRecord,
+  ProofStatus,
   SecurityAlert,
   WSAttackBlockedPayload,
+  WSForecastPayload,
   WSPlanCreatedPayload,
   WSProofConfirmedPayload,
   WSTickPayload,
 } from '../types';
-import {
-  INITIAL_ACTIVITIES,
-  INITIAL_DEVICES,
-  INITIAL_GRID_SERIES,
-  INITIAL_PROOFS,
-} from '../mock/mockData';
+
+export function round2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+const CATEGORY_MAP: Record<string, DeviceCategory> = {
+  ev: 'EV Charger',
+  ac: 'Air Conditioner',
+  inverter: 'Inverter',
+  plug: 'Smart Plug',
+};
+
+function mapDeviceStatus(status: string): DeviceStatus {
+  switch (status) {
+    case 'active':
+    case 'online':
+    case 'normal':
+    case 'flex_active':
+    case 'quarantined':
+    case 'offline':
+    case 'revoked':
+      return status;
+    default:
+      return 'active';
+  }
+}
+
+export function mapBackendDevice(d: BackendDeviceDTO): Device {
+  const status = mapDeviceStatus(d.status);
+  const currentPowerKw = round2(d.last_reading?.kw ?? 0);
+  const flexibleCapacityKw = round2(d.last_reading?.flex_capacity_kw ?? 0);
+  const isBlocked = status === 'quarantined' || status === 'revoked';
+
+  let currentAction = 'Normal telemetry';
+  if (isBlocked) {
+    currentAction = status === 'revoked' ? 'Revoked' : 'Quarantined';
+  } else if (d.state === 'shifting') {
+    currentAction = 'Flex dispatch active';
+  } else if (d.state === 'refused') {
+    currentAction = 'Command refused';
+  }
+
+  return {
+    id: d.id,
+    name: d.id,
+    category: CATEGORY_MAP[d.type] ?? 'EV Charger',
+    feeder: d.feeder_id || 'FDR-01',
+    currentPowerKw,
+    baselinePowerKw: round2(d.rated_kw ?? 0),
+    flexibleCapacityKw,
+    targetReductionKw: 0,
+    status,
+    dispatchState: d.state,
+    currentAction,
+    trustStatus: isBlocked ? 'revoked' : d.trust_score < 0.6 ? 'flagged' : 'verified',
+    lastSeen: d.last_reading?.ts ?? '--',
+  };
+}
+
+function mapProofStatus(status: string): ProofStatus {
+  if (status === 'confirmed') return 'verified';
+  if (status === 'withheld' || status === 'rejected') return 'rejected';
+  return 'pending';
+}
+
+export function mapBackendProof(p: BackendProofDTO): ProofRecord {
+  return {
+    proofId: p.id,
+    eventId: p.event_id,
+    deviceId: p.device_id,
+    deviceHash: p.payload?.device_hash ?? p.readings_root ?? '--',
+    baselineKwh: round2(p.baseline_kwh),
+    actualKwh: round2(p.actual_kwh),
+    flexDeliveredKwh: round2(p.flex_kwh),
+    proofHash: p.proof_hash,
+    txHash: p.tx_hash ?? 'Pending on-chain',
+    creditsEarned: round2(p.credits_minted ?? 0),
+    status: mapProofStatus(p.status),
+    timestamp: p.created_at,
+  };
+}
+
+export function mapBackendAnomaly(a: BackendAnomalyDTO): SecurityAlert {
+  const detail: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(a.detail ?? {})) {
+    if (typeof v === 'string' || typeof v === 'number') {
+      detail[k] = v;
+    }
+  }
+  return {
+    id: `sec-${a.id}`,
+    timestamp: a.created_at,
+    scenario: a.kind,
+    title: `${a.kind.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())} Blocked`,
+    reason: String(a.detail?.message ?? a.detail?.code ?? a.kind),
+    affectedDevices: a.device_id ? [a.device_id] : [],
+    details: detail,
+    blocked: true,
+  };
+}
 
 interface LiveState {
   theme: 'dark' | 'light';
@@ -28,7 +130,6 @@ interface LiveState {
   setActivePage: (page: PageId) => void;
 
   mode: ConnectionMode;
-  setMode: (mode: ConnectionMode) => void;
   connectionStatus: ConnectionStatus;
   setConnectionStatus: (status: ConnectionStatus) => void;
   lastError: string | null;
@@ -40,6 +141,7 @@ interface LiveState {
   windKw: number;
   renewableKw: number;
   currentGapKw: number;
+  lastPredictedGapKw: number;
   flexibleCapacityKw: number;
   creditsEarned: number;
   activeEventId: string | null;
@@ -51,26 +153,27 @@ interface LiveState {
   securityAlerts: SecurityAlert[];
   proofs: ProofRecord[];
 
+  hydrateSnapshot: (data: {
+    devices?: BackendDeviceDTO[];
+    proofs?: BackendProofDTO[];
+    anomalies?: BackendAnomalyDTO[];
+    creditsBalance?: number;
+  }) => void;
   handleTick: (payload: WSTickPayload) => void;
+  handleForecast: (payload: WSForecastPayload) => void;
+  handleReadingAccepted: (payload: { device_id: string; kw: number; ts: string }) => void;
   handlePlanCreated: (payload: WSPlanCreatedPayload) => void;
-  handleAttackBlocked: (payload: WSAttackBlockedPayload, isMock?: boolean) => void;
+  handleEventStatus: (payload: { event_id: string; status: string }) => void;
+  handleAttackBlocked: (payload: WSAttackBlockedPayload) => void;
+  handleDeviceQuarantined: (payload: { device_id: string }) => void;
   handleProofConfirmed: (payload: WSProofConfirmedPayload) => void;
+  handleReset: () => void;
   addActivity: (event: Omit<ActivityEvent, 'id'>) => void;
   clearAlerts: () => void;
 }
 
-const initialLastPoint = INITIAL_GRID_SERIES[INITIAL_GRID_SERIES.length - 1];
-const initialFlexCapacity = INITIAL_DEVICES.reduce(
-  (sum, d) => (d.status !== 'offline' && d.status !== 'quarantined' ? sum + d.flexibleCapacityKw : sum),
-  0
-);
-const initialCredits = INITIAL_PROOFS.reduce(
-  (sum, p) => (p.status === 'verified' ? sum + p.creditsEarned : sum),
-  0
-);
-
 export const useLiveStore = create<LiveState>((set) => ({
-  theme: (typeof window !== 'undefined' && localStorage.getItem('vp_theme') === 'light' ? 'light' : 'dark'),
+  theme: typeof window !== 'undefined' && localStorage.getItem('vp_theme') === 'light' ? 'light' : 'dark',
   toggleTheme: () =>
     set((state) => {
       const next = state.theme === 'dark' ? 'light' : 'dark';
@@ -81,38 +184,72 @@ export const useLiveStore = create<LiveState>((set) => ({
   activePage: 'live-grid',
   setActivePage: (page) => set({ activePage: page }),
 
-  mode: (import.meta.env.VITE_DEMO_MODE === 'false' ? 'LIVE' : 'DEMO') as ConnectionMode,
-  setMode: (mode) => set({ mode }),
-  connectionStatus: import.meta.env.VITE_DEMO_MODE === 'false' ? 'connecting' : 'demo',
+  mode: 'LIVE',
+  connectionStatus: 'connecting',
   setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
   lastError: null,
   setLastError: (lastError) => set({ lastError }),
 
-  simTime: initialLastPoint.time,
-  demandKw: initialLastPoint.demandKw,
-  solarKw: initialLastPoint.solarKw,
-  windKw: initialLastPoint.windKw,
-  renewableKw: initialLastPoint.renewableKw,
-  currentGapKw: initialLastPoint.gapKw,
-  flexibleCapacityKw: Math.round(initialFlexCapacity),
-  creditsEarned: initialCredits,
-  activeEventId: 'EVT-2026-0412',
-  dispatchStatus: 'Dispatching',
+  simTime: '--:--:--',
+  demandKw: 0,
+  solarKw: 0,
+  windKw: 0,
+  renewableKw: 0,
+  currentGapKw: 0,
+  lastPredictedGapKw: 0,
+  flexibleCapacityKw: 0,
+  creditsEarned: 0,
+  activeEventId: null,
+  dispatchStatus: 'Idle',
 
-  gridSeries: INITIAL_GRID_SERIES,
-  devices: INITIAL_DEVICES,
-  activities: INITIAL_ACTIVITIES,
+  gridSeries: [],
+  devices: [],
+  activities: [],
   securityAlerts: [],
-  proofs: INITIAL_PROOFS,
+  proofs: [],
+
+  hydrateSnapshot: ({ devices, proofs, anomalies, creditsBalance }) =>
+    set((state) => {
+      const nextDevices = devices ? devices.map(mapBackendDevice) : state.devices;
+      const nextProofs = proofs ? proofs.map(mapBackendProof) : state.proofs;
+      const nextAlerts = anomalies ? anomalies.map(mapBackendAnomaly) : state.securityAlerts;
+
+      const flexCap = nextDevices.reduce(
+        (sum, d) =>
+          d.status === 'active' || d.status === 'online' ? sum + d.flexibleCapacityKw : sum,
+        0
+      );
+      const computedCredits =
+        creditsBalance !== undefined
+          ? round2(creditsBalance)
+          : round2(
+              nextProofs.reduce(
+                (sum, p) => (p.status === 'verified' ? sum + p.creditsEarned : sum),
+                0
+              )
+            );
+
+      return {
+        devices: nextDevices,
+        proofs: nextProofs,
+        securityAlerts: nextAlerts,
+        flexibleCapacityKw: round2(flexCap),
+        creditsEarned: computedCredits,
+      };
+    }),
 
   handleTick: (payload) =>
     set((state) => {
-      const demandKw = payload.demand_kw ?? state.demandKw;
-      const solarKw = payload.solar_kw ?? state.solarKw;
-      const windKw = payload.wind_kw ?? state.windKw;
-      const renewableKw = Math.round((solarKw + windKw) * 10) / 10;
-      const gapKw = payload.current_gap_kw;
-      const predictedGapKw = Math.round((gapKw * 1.06 + (gapKw > 100 ? 12 : -5)) * 10) / 10;
+      const demandKw = round2(payload.demand_kw ?? state.demandKw);
+      const hasSeparateRenewables =
+        payload.solar_kw !== undefined || payload.wind_kw !== undefined;
+      const solarKw = round2(
+        hasSeparateRenewables ? (payload.solar_kw ?? 0) : (payload.clean_supply_kw ?? state.solarKw)
+      );
+      const windKw = round2(hasSeparateRenewables ? (payload.wind_kw ?? 0) : 0);
+      const renewableKw = round2(solarKw + windKw);
+      const gapKw = round2(payload.current_gap_kw ?? demandKw - renewableKw);
+      const predictedGapKw = round2(state.lastPredictedGapKw);
 
       const nextPoint: GridPoint = {
         time: payload.sim_time,
@@ -127,7 +264,7 @@ export const useLiveStore = create<LiveState>((set) => ({
       const nextSeries = [...state.gridSeries.slice(-23), nextPoint];
       const flexCap = state.devices.reduce(
         (sum, d) =>
-          d.status !== 'offline' && d.status !== 'quarantined' ? sum + d.flexibleCapacityKw : sum,
+          d.status === 'active' || d.status === 'online' ? sum + d.flexibleCapacityKw : sum,
         0
       );
 
@@ -138,9 +275,44 @@ export const useLiveStore = create<LiveState>((set) => ({
         windKw,
         renewableKw,
         currentGapKw: gapKw,
-        flexibleCapacityKw: Math.round(flexCap),
+        flexibleCapacityKw: round2(flexCap),
         gridSeries: nextSeries,
       };
+    }),
+
+  handleForecast: (payload) =>
+    set((state) => {
+      const points = payload.points ?? [];
+      if (points.length === 0) {
+        return {};
+      }
+      const predicted = round2(Number(points[0].predicted_gap_kw ?? 0));
+      const updatedSeries =
+        state.gridSeries.length > 0
+          ? state.gridSeries.map((pt, idx) =>
+              idx === state.gridSeries.length - 1 ? { ...pt, predictedGapKw: predicted } : pt
+            )
+          : state.gridSeries;
+
+      return {
+        lastPredictedGapKw: predicted,
+        gridSeries: updatedSeries,
+        dispatchStatus: state.dispatchStatus === 'Idle' ? 'Forecasting' : state.dispatchStatus,
+      };
+    }),
+
+  handleReadingAccepted: (payload) =>
+    set((state) => {
+      const updatedDevices = state.devices.map((d) =>
+        d.id === payload.device_id
+          ? {
+              ...d,
+              currentPowerKw: round2(payload.kw),
+              lastSeen: payload.ts,
+            }
+          : d
+      );
+      return { devices: updatedDevices };
     }),
 
   handlePlanCreated: (payload) =>
@@ -148,16 +320,15 @@ export const useLiveStore = create<LiveState>((set) => ({
       const itemMap = new Map(payload.items.map((item) => [item.device_id, item]));
       const updatedDevices = state.devices.map((device) => {
         const plan = itemMap.get(device.id);
-        if (!plan || device.status === 'quarantined' || device.status === 'offline') {
+        if (!plan || device.status === 'quarantined' || device.status === 'offline' || device.status === 'revoked') {
           return device;
         }
-        const newPower = Math.max(0, Math.round((device.baselinePowerKw - plan.reduction_kw) * 10) / 10);
+        const reductionKw = round2(Number(plan.target_kw ?? plan.reduction_kw ?? 0));
         return {
           ...device,
-          status: 'flex_active' as const,
-          targetReductionKw: plan.reduction_kw,
-          currentPowerKw: newPower,
-          currentAction: plan.action ?? `Shedding ${plan.reduction_kw} kW`,
+          dispatchState: 'shifting',
+          targetReductionKw: reductionKw,
+          currentAction: plan.action ? `${plan.action} ${reductionKw} kW` : `Shedding ${reductionKw} kW`,
           lastSeen: state.simTime,
         };
       });
@@ -179,13 +350,49 @@ export const useLiveStore = create<LiveState>((set) => ({
       };
     }),
 
-  handleAttackBlocked: (payload, isMock = false) =>
+  handleEventStatus: (payload) =>
     set((state) => {
-      const affected = payload.affected_devices ?? (payload.device_id ? [payload.device_id] : ['DEV-EV-007']);
+      let dispatchStatus: LiveState['dispatchStatus'] = state.dispatchStatus;
+      let activeEventId: string | null = payload.event_id || state.activeEventId;
+
+      if (payload.status === 'active') {
+        dispatchStatus = 'Dispatching';
+      } else if (payload.status === 'settling') {
+        dispatchStatus = 'Settling';
+      } else if (payload.status === 'settled' || payload.status === 'failed') {
+        dispatchStatus = 'Idle';
+        activeEventId = null;
+      }
+
+      const newActivity: ActivityEvent = {
+        id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: state.simTime,
+        type: 'command',
+        title: `Event ${payload.event_id}: ${payload.status}`,
+        detail: `Dispatch lifecycle transitioned to ${payload.status}.`,
+        severity: payload.status === 'failed' ? 'warning' : 'info',
+      };
+
+      return {
+        dispatchStatus,
+        activeEventId,
+        activities: [newActivity, ...state.activities].slice(0, 30),
+      };
+    }),
+
+  handleAttackBlocked: (payload) =>
+    set((state) => {
+      const affected =
+        payload.affected_devices ?? (payload.device_id ? [payload.device_id] : []);
       const scenarioTitles: Record<string, string> = {
         fake_flex: 'Fake Flex Telemetry Blocked',
         botnet_burst: 'Botnet Burst Rate-Limited',
         replay_attack: 'Signed Message Replay Rejected',
+        replay_reading: 'Signed Message Replay Rejected',
+        forged_signature: 'Forged Signature Rejected',
+        tamper_payload: 'Tampered Payload Blocked',
+        rate_flood: 'Rate Flood Throttled',
+        spoofed_device: 'Spoofed Device Blocked',
       };
 
       const alert: SecurityAlert = {
@@ -197,28 +404,29 @@ export const useLiveStore = create<LiveState>((set) => ({
         affectedDevices: affected,
         details: payload.details ?? {},
         blocked: true,
-        isMock,
       };
 
-      const updatedDevices = state.devices.map((d) => {
-        if (affected.includes(d.id)) {
-          return {
-            ...d,
-            status: 'quarantined' as const,
-            trustStatus: 'revoked' as const,
-            currentAction: `Quarantined: ${payload.reason}`,
-            targetReductionKw: 0,
-          };
-        }
-        return d;
-      });
+      const updatedDevices =
+        affected.length > 0
+          ? state.devices.map((d) =>
+              affected.includes(d.id)
+                ? {
+                    ...d,
+                    status: 'quarantined' as const,
+                    trustStatus: 'revoked' as const,
+                    currentAction: `Quarantined: ${payload.reason}`,
+                    targetReductionKw: 0,
+                  }
+                : d
+            )
+          : state.devices;
 
       const newActivity: ActivityEvent = {
         id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: state.simTime,
         type: 'security',
         title: alert.title,
-        detail: `${affected.join(', ')} — ${payload.reason}`,
+        detail: affected.length > 0 ? `${affected.join(', ')} — ${payload.reason}` : payload.reason,
         severity: 'critical',
       };
 
@@ -229,20 +437,36 @@ export const useLiveStore = create<LiveState>((set) => ({
       };
     }),
 
+  handleDeviceQuarantined: (payload) =>
+    set((state) => ({
+      devices: state.devices.map((d) =>
+        d.id === payload.device_id
+          ? {
+              ...d,
+              status: 'quarantined',
+              trustStatus: 'revoked',
+              currentAction: 'Quarantined by trust engine',
+              targetReductionKw: 0,
+            }
+          : d
+      ),
+    })),
+
   handleProofConfirmed: (payload) =>
     set((state) => {
       const exists = state.proofs.some((p) => p.proofId === payload.proof_id);
+      const credits = round2(payload.credits);
       const newProof: ProofRecord = {
         proofId: payload.proof_id,
-        eventId: payload.event_id ?? state.activeEventId ?? 'EVT-2026-0412',
-        deviceId: payload.device_id ?? 'DEV-EV-002',
-        deviceHash: `0x${payload.proof_id.replace(/[^a-fA-F0-9]/g, '').padEnd(12, 'a').slice(0, 12)}...`,
-        baselineKwh: payload.baseline_kwh ?? 18.4,
-        actualKwh: payload.actual_kwh ?? 12.1,
-        flexDeliveredKwh: payload.flex_kwh ?? 6.3,
-        proofHash: payload.proof_hash ?? `0x${Math.random().toString(16).slice(2, 18)}...`,
+        eventId: payload.event_id ?? state.activeEventId ?? '--',
+        deviceId: payload.device_id ?? '--',
+        deviceHash: '--',
+        baselineKwh: round2(payload.baseline_kwh ?? 0),
+        actualKwh: round2(payload.actual_kwh ?? 0),
+        flexDeliveredKwh: round2(payload.flex_kwh ?? credits),
+        proofHash: payload.proof_hash ?? '--',
         txHash: payload.tx_hash,
-        creditsEarned: payload.credits,
+        creditsEarned: credits,
         status: 'verified',
         timestamp: state.simTime,
       };
@@ -250,7 +474,7 @@ export const useLiveStore = create<LiveState>((set) => ({
       const updatedProofs = exists
         ? state.proofs.map((p) =>
             p.proofId === payload.proof_id
-              ? { ...p, status: 'verified' as const, txHash: payload.tx_hash, creditsEarned: payload.credits }
+              ? { ...p, status: 'verified' as const, txHash: payload.tx_hash, creditsEarned: credits }
               : p
           )
         : [newProof, ...state.proofs];
@@ -260,15 +484,34 @@ export const useLiveStore = create<LiveState>((set) => ({
         timestamp: state.simTime,
         type: 'credits',
         title: `Proof ${payload.proof_id} Confirmed On-Chain`,
-        detail: `+${payload.credits} Flex Credits settled (tx: ${payload.tx_hash.slice(0, 14)}...)`,
+        detail: `+${credits} Flex Credits settled (tx: ${payload.tx_hash.slice(0, 14)}...)`,
         severity: 'success',
       };
 
       return {
         proofs: updatedProofs,
-        creditsEarned: state.creditsEarned + payload.credits,
+        creditsEarned: round2(state.creditsEarned + credits),
         activities: [newActivity, ...state.activities].slice(0, 30),
       };
+    }),
+
+  handleReset: () =>
+    set({
+      simTime: '--:--:--',
+      demandKw: 0,
+      solarKw: 0,
+      windKw: 0,
+      renewableKw: 0,
+      currentGapKw: 0,
+      lastPredictedGapKw: 0,
+      flexibleCapacityKw: 0,
+      creditsEarned: 0,
+      activeEventId: null,
+      dispatchStatus: 'Idle',
+      gridSeries: [],
+      activities: [],
+      securityAlerts: [],
+      proofs: [],
     }),
 
   addActivity: (event) =>

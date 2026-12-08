@@ -10,7 +10,7 @@ const PAGE_META: Record<PageId, { title: string; subtitle: string }> = {
   },
   devices: {
     title: 'Device Fleet',
-    subtitle: '40-device distributed flexibility fleet across EV chargers, ACs, and inverters',
+    subtitle: 'Live distributed flexibility fleet across EV chargers, ACs, and inverters',
   },
   scenarios: {
     title: 'Security & Attack Scenarios',
@@ -20,6 +20,10 @@ const PAGE_META: Record<PageId, { title: string; subtitle: string }> = {
     title: 'Proofs & Settlement',
     subtitle: 'Cryptographic flexibility proofs and automated on-chain credit settlement',
   },
+  ledger: {
+    title: 'Settlement Ledger',
+    subtitle: 'Recent confirmed flexibility proofs recorded on the local blockchain',
+  },
   system: {
     title: 'System Status & Architecture',
     subtitle: 'Five-pillar VoltProof pipeline health and backend integration diagnostics',
@@ -28,7 +32,6 @@ const PAGE_META: Record<PageId, { title: string; subtitle: string }> = {
 
 export const Topbar: React.FC = () => {
   const activePage = useLiveStore((s) => s.activePage);
-  const mode = useLiveStore((s) => s.mode);
   const connectionStatus = useLiveStore((s) => s.connectionStatus);
   const simTime = useLiveStore((s) => s.simTime);
   const securityAlerts = useLiveStore((s) => s.securityAlerts);
@@ -37,6 +40,13 @@ export const Topbar: React.FC = () => {
   const toggleTheme = useLiveStore((s) => s.toggleTheme);
 
   const meta = PAGE_META[activePage];
+  const formattedTime = (() => {
+    if (!simTime || simTime === '--:--:--') return '--:--:--';
+    const d = new Date(simTime);
+    return Number.isNaN(d.getTime())
+      ? simTime
+      : d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  })();
 
   return (
     <header className="h-16 px-6 bg-[var(--bg-sidebar)] border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 shadow-xs">
@@ -46,32 +56,36 @@ export const Topbar: React.FC = () => {
       </div>
 
       <div className="flex items-center gap-3">
-        {/* Mode Badge */}
+        {/* Connection Badge */}
         <div
           className={`px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 ${
-            mode === 'DEMO'
-              ? 'bg-[#38BDF8]/10 text-[#38BDF8] border-[#38BDF8]/30'
-              : connectionStatus === 'connected'
-                ? 'bg-[#22C55E]/10 text-[#22C55E] border-[#22C55E]/30'
-                : 'bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/30'
+            connectionStatus === 'connected'
+              ? 'bg-[#22C55E]/10 text-[#22C55E] border-[#22C55E]/30'
+              : connectionStatus === 'connecting'
+                ? 'bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/30'
+                : 'bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/30'
           }`}
         >
           <span
             className={`w-1.5 h-1.5 rounded-full ${
-              mode === 'DEMO'
-                ? 'bg-[#38BDF8]'
-                : connectionStatus === 'connected'
-                  ? 'bg-[#22C55E]'
-                  : 'bg-[#F59E0B]'
+              connectionStatus === 'connected'
+                ? 'bg-[#22C55E]'
+                : connectionStatus === 'connecting'
+                  ? 'bg-[#F59E0B]'
+                  : 'bg-[#EF4444]'
             }`}
           />
-          {mode === 'DEMO' ? 'DEMO MODE' : connectionStatus === 'connected' ? 'LIVE BACKEND' : 'CONNECTING'}
+          {connectionStatus === 'connected'
+            ? 'LIVE BACKEND'
+            : connectionStatus === 'connecting'
+              ? 'CONNECTING'
+              : 'DISCONNECTED'}
         </div>
 
         {/* Sim Time */}
         <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
           <Clock className="w-3.5 h-3.5 text-[#0EA5E9]" />
-          <span className="font-mono text-[var(--text-primary)]">{simTime}</span>
+          <span className="font-mono text-[var(--text-primary)]">{formattedTime}</span>
         </div>
 
         {/* Theme Toggle */}

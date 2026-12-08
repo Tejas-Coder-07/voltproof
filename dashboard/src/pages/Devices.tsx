@@ -4,6 +4,16 @@ import { useLiveStore } from '../store/liveStore';
 import type { DeviceCategory, DeviceStatus } from '../types';
 
 const STATUS_STYLES: Record<DeviceStatus, { badge: string; label: string; border: string }> = {
+  active: {
+    badge: 'bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/30',
+    label: 'Active',
+    border: 'border-[#243247]',
+  },
+  online: {
+    badge: 'bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/30',
+    label: 'Online',
+    border: 'border-[#243247]',
+  },
   normal: {
     badge: 'bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/30',
     label: 'Normal',
@@ -17,6 +27,11 @@ const STATUS_STYLES: Record<DeviceStatus, { badge: string; label: string; border
   quarantined: {
     badge: 'bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/30',
     label: 'Quarantined',
+    border: 'border-[#EF4444]/50',
+  },
+  revoked: {
+    badge: 'bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/30',
+    label: 'Revoked',
     border: 'border-[#EF4444]/50',
   },
   offline: {
@@ -47,9 +62,9 @@ export const Devices: React.FC = () => {
   const counts = useMemo(() => {
     return {
       total: devices.length,
-      flex: devices.filter((d) => d.status === 'flex_active').length,
+      flex: devices.filter((d) => d.status === 'flex_active' || d.dispatchState === 'shifting').length,
       quarantined: devices.filter((d) => d.status === 'quarantined').length,
-      offline: devices.filter((d) => d.status === 'offline').length,
+      offline: devices.filter((d) => d.status === 'offline' || d.status === 'revoked').length,
     };
   }, [devices]);
 
