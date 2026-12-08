@@ -1,0 +1,52 @@
+{
+  "seed_b64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "public_key_b64": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+  "vectors": [
+    {
+      "message": {
+        "device_id": "EV-001",
+        "ts": "2026-06-15T10:00:00.000Z",
+        "kw": 7.2,
+        "flex_capacity_kw": 3.0,
+        "state": {
+          "soc": 0.65
+        },
+        "nonce": "a1b2c3",
+        "key_version": 1
+      },
+      "canonical": "{\"device_id\":\"EV-001\",\"flex_capacity_kw\":3.000000,\"key_version\":1.000000,\"kw\":7.200000,\"nonce\":\"a1b2c3\",\"state\":{\"soc\":0.650000},\"ts\":\"2026-06-15T10:00:00.000Z\"}",
+      "signature": "VvpW30L6XOz2nx3Ed+87rP3JiXvrq6E3bB+VZahT0ufuIpUAOjpUKlNY9OaBmBq+yh0jYeZqLsQmC5+vHx1JAA=="
+    },
+    {
+      "message": {
+        "command_id": "CMD-1001",
+        "event_id": "EVT-01",
+        "device_id": "EV-001",
+        "action": "reduce",
+        "target_kw": 3.5,
+        "expires_at": "2026-06-15T10:06:00.000Z",
+        "nonce": "f9e8d7"
+      },
+      "canonical": "{\"action\":\"reduce\",\"command_id\":\"CMD-1001\",\"device_id\":\"EV-001\",\"event_id\":\"EVT-01\",\"expires_at\":\"2026-06-15T10:06:00.000Z\",\"nonce\":\"f9e8d7\",\"target_kw\":3.500000}",
+      "signature": "OLOTmILbrOByOTU6vj3CwJvmuEE0xWFG2oNKWDCMalSjQdTLKXFqOKv6QJLtzqOtXYDVzllfOoH8xQ5HjTmqBw=="
+    },
+    {
+      "message": {
+        "device_id": "AC-002",
+        "ts": "2026-06-15T10:01:00.000Z",
+        "kw": 0,
+        "flex_capacity_kw": 1.25,
+        "state": {
+          "temp": 24.5,
+          "on": true,
+          "note": null,
+          "name": "café"
+        },
+        "nonce": "zz",
+        "key_version": 1
+      },
+      "canonical": "{\"device_id\":\"AC-002\",\"flex_capacity_kw\":1.250000,\"key_version\":1.000000,\"kw\":0.000000,\"nonce\":\"zz\",\"state\":{\"name\":\"café\",\"note\":null,\"on\":true,\"temp\":24.500000},\"ts\":\"2026-06-15T10:01:00.000Z\"}",
+      "signature": "Mtkvs4cccIVP1RX8pLp6iq8usW3NO4JzhhCtDihbvLXklGejMBeZjiJTlYaFJiIUAN9SRB1/NcQaVbJzbpDHCQ=="
+    }
+  ]
+}

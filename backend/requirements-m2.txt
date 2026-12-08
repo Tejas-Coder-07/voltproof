@@ -1,0 +1,10 @@
+fastapi==0.165.2
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+sqlalchemy==2.1.10
+pynacl==1.6.2
+httpx==0.29.0
+pytest==9.2.0
+ruff==0.17.6
+pycryptodome==3.24.1
